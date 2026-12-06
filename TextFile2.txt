@@ -1,0 +1,139 @@
+﻿#include <Windows.h>
+#include <opencv2/opencv.hpp>
+#include <iostream>
+#include <vector>
+#include <cmath>
+
+int main()
+{
+    std::vector<std::vector<cv::Point>> contours;
+    POINT poss;
+    INPUT input = {};
+    input.type = INPUT_MOUSE;
+    input.mi.dwFlags = MOUSEEVENTF_MOVE;
+
+    float dx = 0.0f;
+    float dy = 0.0f;
+    float CenterX = 350.0f;
+    float CenterY = 310.0f;
+    bool run = true;
+
+    // ناحیه کپچر کوچک‌تر در مرکز صفحه برای کاهش بار پردازشی و لگ
+    int width = 320;
+    int height = 320;
+    int screenW = GetSystemMetrics(SM_CXSCREEN);
+    int screenH = GetSystemMetrics(SM_CYSCREEN);
+    int captureX = (screenW - width) / 2;
+    int captureY = (screenH - height) / 2;
+
+    HDC screenDC = GetDC(NULL);
+    HDC memoryDC = CreateCompatibleDC(screenDC);
+
+    HBITMAP bitmap = CreateCompatibleBitmap(
+        screenDC, width, height
+    );
+
+    HBITMAP oldBitmap = (HBITMAP)SelectObject(
+        memoryDC, bitmap
+    );
+
+    cv::Mat frame(height, width, CV_8UC3);
+    cv::Mat mask(height, width, CV_8UC1);
+
+    BITMAPINFO bi = {};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = width;
+    bi.bmiHeader.biHeight = -height;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 24;
+    bi.bmiHeader.biCompression = BI_RGB;
+
+    while (true)
+    {
+        if (GetAsyncKeyState('N') & 0x8000) {
+            run = true;
+            std::cout << "ProgramStarter\n";
+            Sleep(100);
+        }
+
+        while (run) {
+            if (GetAsyncKeyState('M') & 0x8000) {
+                run = false;
+                std::cout << "ProgramStopP!!!!!\n";
+                Sleep(100);
+            }
+
+            BitBlt(
+                memoryDC, 0, 0, width, height,
+                screenDC, captureX, captureY, SRCCOPY
+            );
+
+            GetDIBits(
+                memoryDC, bitmap, 0, height,
+                frame.data, &bi, DIB_RGB_COLORS
+            );
+
+            // تشخیص رنگ با BGR
+            cv::inRange(
+                frame,
+                cv::Scalar(29, 43, 0),
+                cv::Scalar(140, 205, 0),
+                mask
+            );
+
+            // پیدا کردن نواحی رنگی
+            contours.clear();
+            cv::findContours(
+                mask,
+                contours,
+                cv::RETR_EXTERNAL,
+                cv::CHAIN_APPROX_SIMPLE
+            );
+
+            bool redDetected = false;
+
+            for (const auto& contour : contours)
+            {
+                cv::Rect box = cv::boundingRect(contour);
+
+                if (box.area() < 100)
+                    continue;
+
+                redDetected = true;
+
+                int targetScreenX = captureX + box.x + box.width;
+                int targetScreenY = captureY + box.y + box.height;
+
+                GetCursorPos(&poss);
+                float scale = 1000.0f;
+                dx = static_cast<float>(poss.x - targetScreenX);
+                dy = static_cast<float>(poss.y - targetScreenY);
+                float d = std::sqrt((dx * dx) + (dy * dy));
+
+                if (d > 0.0001f) {
+                    float normalizedDx = dx / d;
+                    float normalizedDy = dy / d;
+                    int newDx = static_cast<int>(normalizedDx * scale);
+                    int newDy = static_cast<int>(normalizedDy * scale);
+
+                    input.mi.dx = -newDx;
+                    input.mi.dy = -newDy;
+
+                    if (GetAsyncKeyState(VK_SHIFT) & 0x8000) {
+                        SendInput(1, &input, sizeof(INPUT));
+                    }
+                }
+            }
+
+            Sleep(16);
+        }
+        Sleep(1000);
+    }
+
+    SelectObject(memoryDC, oldBitmap);
+    DeleteObject(bitmap);
+    DeleteDC(memoryDC);
+    ReleaseDC(NULL, screenDC);
+
+    return 0;
+} این کد چرا وقتی shift رو میزنم روی هدف قفل نمیکنه؟
